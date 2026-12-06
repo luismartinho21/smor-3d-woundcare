@@ -1,0 +1,22 @@
+services:
+  postgres-pgvector:
+    image: pgvector/pgvector:pg16
+    container_name: smor_pgvector_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: smor_admin
+      POSTGRES_PASSWORD: smor_secure_password
+      POSTGRES_DB: smor_wounds_3d
+    ports:
+      - "5432:5432"
+    volumes:
+      - smor_pgdata:/var/lib/postgresql/data
+      - ./sql/schema_pgvector.sql:/docker-entrypoint-initdb.d/01_schema_pgvector.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U smor_admin -d smor_wounds_3d"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  smor_pgdata:

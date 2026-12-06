@@ -1,0 +1,14 @@
+# Python
+backend/.venv/
+backend/storage/
+__pycache__/
+*.py[cod]
+
+# Node / Vite
+frontend/node_modules/
+frontend/dist/
+
+# Segredos / Sistema
+.env
+.DS_Store
+Thumbs.db
