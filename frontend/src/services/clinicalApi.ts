@@ -13,9 +13,9 @@ import {
   searchProtocolsClient,
 } from '../engine/browserWoundEngine';
 
-const LS_PATIENTS = 'smor_edge_patients_v1';
-const LS_ASSESSMENTS = 'smor_edge_assessments_v1';
-const LS_PROTOCOLS = 'smor_edge_protocols_v1';
+const LS_PATIENTS = 'smor_edge_patients_v2';
+const LS_ASSESSMENTS = 'smor_edge_assessments_v2';
+const LS_PROTOCOLS = 'smor_edge_protocols_v2';
 
 let backendAvailablePromise: Promise<boolean> | null = null;
 
@@ -176,10 +176,10 @@ function analysisToRecord(
     max_depth_cm: res.dimensions_3d.max_depth_cm,
     surface_area_cm2: res.dimensions_3d.surface_area_cm2,
     volume_cm3: res.dimensions_3d.volume_cm3,
-    necrotic_black_pct: bd.necrotic_eschar_black_pct,
-    slough_yellow_pct: bd.slough_fibrin_yellow_pct,
-    granulation_red_pct: bd.granulation_red_pct,
-    epithelialization_pink_pct: bd.epithelialization_pink_pct,
+    necrotic_black_pct: bd.necrotic_eschar_black_pct ?? 0,
+    slough_yellow_pct: bd.slough_fibrin_yellow_pct ?? 0,
+    granulation_red_pct: bd.granulation_red_pct ?? 0,
+    epithelial_pink_pct: bd.epithelialization_pink_pct ?? 0,
     total_debris_pct: res.tissue_composition.total_debris_garbage_pct,
     viable_tissue_pct: res.tissue_composition.viable_healthy_tissue_pct,
     infection_signs: res.time_scale.infection_signs,

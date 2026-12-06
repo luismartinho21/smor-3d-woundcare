@@ -38,20 +38,20 @@ function recordToAnalysisResponse(rec: WoundAssessmentRecord): AnalysisResponse 
       depth_map_url: rec.depth_map_url || '',
     },
     dimensions_3d: {
-      length_cm: rec.length_cm,
-      width_cm: rec.width_cm,
-      max_depth_cm: rec.max_depth_cm,
-      surface_area_cm2: rec.surface_area_cm2,
-      volume_cm3: rec.volume_cm3,
+      length_cm: Number(rec.length_cm ?? 0),
+      width_cm: Number(rec.width_cm ?? 0),
+      max_depth_cm: Number(rec.max_depth_cm ?? 0),
+      surface_area_cm2: Number(rec.surface_area_cm2 ?? 0),
+      volume_cm3: Number(rec.volume_cm3 ?? 0),
     },
     tissue_composition: {
-      total_debris_garbage_pct: rec.total_debris_pct,
-      viable_healthy_tissue_pct: rec.viable_tissue_pct,
+      total_debris_garbage_pct: Number(rec.total_debris_pct ?? 0),
+      viable_healthy_tissue_pct: Number(rec.viable_tissue_pct ?? 0),
       breakdown: {
-        necrotic_eschar_black_pct: rec.necrotic_black_pct,
-        slough_fibrin_yellow_pct: rec.slough_yellow_pct,
-        granulation_red_pct: rec.granulation_red_pct,
-        epithelialization_pink_pct: rec.epithelial_pink_pct,
+        necrotic_eschar_black_pct: Number(rec.necrotic_black_pct ?? 0),
+        slough_fibrin_yellow_pct: Number(rec.slough_yellow_pct ?? 0),
+        granulation_red_pct: Number(rec.granulation_red_pct ?? 0),
+        epithelialization_pink_pct: Number(rec.epithelial_pink_pct ?? 0),
       },
     },
     time_scale: {
@@ -305,7 +305,7 @@ export const App: React.FC = () => {
             </div>
             <div className="rounded-xl border border-slate-800/80 bg-slate-900/60 px-3.5 py-2.5">
               <div className="text-[11px] text-slate-400">Média Tecido Desvitalizado</div>
-              <div className="text-lg font-bold text-amber-300">{stats.avg_debris_pct.toFixed(1)}%</div>
+              <div className="text-lg font-bold text-amber-300">{Number(stats.avg_debris_pct ?? 0).toFixed(1)}%</div>
             </div>
           </div>
         )}

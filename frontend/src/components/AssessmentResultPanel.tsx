@@ -40,6 +40,7 @@ export const AssessmentResultPanel: React.FC<Props> = ({ result, onValidated }) 
   const bd = tc.breakdown;
   const ts = result.time_scale;
   const topProto = result.rag_matched_protocols?.[0];
+  const n = (v: number | undefined | null, d = 1) => Number(v ?? 0).toFixed(d);
 
   const handleCopySClinico = async () => {
     await navigator.clipboard.writeText(clinicalText);
@@ -191,7 +192,7 @@ export const AssessmentResultPanel: React.FC<Props> = ({ result, onValidated }) 
             <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3 text-center">
               <div className="text-[11px] text-slate-400">Extensão Linear 3D (Comp. × Larg. × Prof. Máx.)</div>
               <div className="text-xl font-bold font-mono text-white mt-0.5">
-                {dims.length_cm.toFixed(1)} × {dims.width_cm.toFixed(1)} × {dims.max_depth_cm.toFixed(2)}{' '}
+                {n(dims.length_cm, 1)} × {n(dims.width_cm, 1)} × {n(dims.max_depth_cm, 2)}{' '}
                 <span className="text-xs font-normal text-cyan-300">cm</span>
               </div>
             </div>
@@ -200,13 +201,13 @@ export const AssessmentResultPanel: React.FC<Props> = ({ result, onValidated }) 
               <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3">
                 <div className="text-[11px] text-slate-400">Área Superfície 3D (Delaunay)</div>
                 <div className="text-lg font-bold font-mono text-cyan-300 mt-0.5">
-                  {dims.surface_area_cm2.toFixed(2)} <span className="text-xs font-normal">cm²</span>
+                  {n(dims.surface_area_cm2, 2)} <span className="text-xs font-normal">cm²</span>
                 </div>
               </div>
               <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3">
                 <div className="text-[11px] text-slate-400">Volume Cavitário 3D</div>
                 <div className="text-lg font-bold font-mono text-indigo-300 mt-0.5">
-                  {dims.volume_cm3.toFixed(2)} <span className="text-xs font-normal">cm³</span>
+                  {n(dims.volume_cm3, 2)} <span className="text-xs font-normal">cm³</span>
                 </div>
               </div>
             </div>
@@ -224,7 +225,7 @@ export const AssessmentResultPanel: React.FC<Props> = ({ result, onValidated }) 
               <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-2.5">
                 <div className="text-[11px] text-amber-200/80">Tecido Desvitalizado ("Lixo")</div>
                 <div className="text-xl font-bold font-mono text-amber-300">
-                  {tc.total_debris_garbage_pct.toFixed(1)}%
+                  {n(tc.total_debris_garbage_pct, 1)}%
                 </div>
                 <div className="text-[10px] text-amber-200/70">Necrose + Fibrina (Limpar)</div>
               </div>
@@ -232,7 +233,7 @@ export const AssessmentResultPanel: React.FC<Props> = ({ result, onValidated }) 
               <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-2.5">
                 <div className="text-[11px] text-emerald-200/80">Tecido Viável Saudável</div>
                 <div className="text-xl font-bold font-mono text-emerald-300">
-                  {tc.viable_healthy_tissue_pct.toFixed(1)}%
+                  {n(tc.viable_healthy_tissue_pct, 1)}%
                 </div>
                 <div className="text-[10px] text-emerald-200/70">Granulação + Epitelização</div>
               </div>
@@ -241,43 +242,43 @@ export const AssessmentResultPanel: React.FC<Props> = ({ result, onValidated }) 
             {/* Barra empilhada 100% */}
             <div className="h-3.5 w-full rounded-full overflow-hidden flex bg-slate-950 border border-slate-800">
               <div
-                style={{ width: `${bd.necrotic_eschar_black_pct}%` }}
+                style={{ width: `${bd.necrotic_eschar_black_pct ?? 0}%` }}
                 className="bg-zinc-700"
-                title={`Necrose: ${bd.necrotic_eschar_black_pct}%`}
+                title={`Necrose: ${n(bd.necrotic_eschar_black_pct)}%`}
               />
               <div
-                style={{ width: `${bd.slough_fibrin_yellow_pct}%` }}
+                style={{ width: `${bd.slough_fibrin_yellow_pct ?? 0}%` }}
                 className="bg-amber-400"
-                title={`Fibrina: ${bd.slough_fibrin_yellow_pct}%`}
+                title={`Fibrina: ${n(bd.slough_fibrin_yellow_pct)}%`}
               />
               <div
-                style={{ width: `${bd.granulation_red_pct}%` }}
+                style={{ width: `${bd.granulation_red_pct ?? 0}%` }}
                 className="bg-rose-600"
-                title={`Granulação: ${bd.granulation_red_pct}%`}
+                title={`Granulação: ${n(bd.granulation_red_pct)}%`}
               />
               <div
-                style={{ width: `${bd.epithelialization_pink_pct}%` }}
+                style={{ width: `${bd.epithelialization_pink_pct ?? 0}%` }}
                 className="bg-pink-300"
-                title={`Epitelização: ${bd.epithelialization_pink_pct}%`}
+                title={`Epitelização: ${n(bd.epithelialization_pink_pct)}%`}
               />
             </div>
 
             <div className="space-y-1.5 text-xs pt-1">
               <div className="flex justify-between">
                 <span className="text-slate-300">⚫ Necrose / Escara:</span>
-                <span className="font-mono font-semibold text-slate-100">{bd.necrotic_eschar_black_pct.toFixed(1)}%</span>
+                <span className="font-mono font-semibold text-slate-100">{n(bd.necrotic_eschar_black_pct)}%</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-amber-200">🟡 Fibrina / Esfacelo:</span>
-                <span className="font-mono font-semibold text-amber-300">{bd.slough_fibrin_yellow_pct.toFixed(1)}%</span>
+                <span className="font-mono font-semibold text-amber-300">{n(bd.slough_fibrin_yellow_pct)}%</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-rose-300">🔴 Granulação Vascularizada:</span>
-                <span className="font-mono font-semibold text-rose-400">{bd.granulation_red_pct.toFixed(1)}%</span>
+                <span className="font-mono font-semibold text-rose-400">{n(bd.granulation_red_pct)}%</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-pink-200">🌸 Epitelização nos Bordos:</span>
-                <span className="font-mono font-semibold text-pink-300">{bd.epithelialization_pink_pct.toFixed(1)}%</span>
+                <span className="font-mono font-semibold text-pink-300">{n(bd.epithelialization_pink_pct)}%</span>
               </div>
             </div>
           </div>
