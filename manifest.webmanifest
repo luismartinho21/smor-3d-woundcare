@@ -1,0 +1,11 @@
+{
+  "name": "SMOR 3D — Medição AR & Viabilidade Tecidular",
+  "short_name": "SMOR 3D",
+  "description": "Medição 3D sem contacto, cálculo automático de % tecido desvitalizado vs viável (RYB/TIME) e descrição SClínico.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#08121f",
+  "theme_color": "#06b6d4",
+  "orientation": "portrait-primary"
+}
