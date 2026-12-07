@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS patients (
     name VARCHAR(150) NOT NULL DEFAULT 'Utente Anónimo',
     process_number VARCHAR(50) UNIQUE NOT NULL, -- Nº de processo hospitalar / SNS
     birth_date DATE,
+    ward_bed VARCHAR(120) DEFAULT '',           -- Serviço / Cama / Unidade (ex: 'Cirurgia - Cama 14')
+    clinical_notes TEXT DEFAULT '',             -- Alergias / Notas clínicas relevantes
     comorbidities JSONB DEFAULT '[]',           -- Ex: ["Diabetes Tipo 2", "Insuficiência Venosa", "Imobilidade"]
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );

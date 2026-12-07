@@ -51,9 +51,18 @@ app.mount("/media", StaticFiles(directory=str(MEDIA_DIR)), name="media")
 # ---------------------------------------------------------
 class CreatePatientRequest(BaseModel):
     name: str = Field(..., min_length=2)
-    process_number: str = Field(..., min_length=3)
+    process_number: str = Field(..., min_length=2)
     birth_date: Optional[str] = None
+    ward_bed: str = ""
+    clinical_notes: str = ""
     comorbidities: List[str] = Field(default_factory=list)
+
+
+class UpdateWoundRequest(BaseModel):
+    anatomical_location: str = Field(..., min_length=2)
+    wound_code: Optional[str] = None
+    onset_date: Optional[str] = None
+    status: str = "Ativa"
 
 
 class CreateWoundRequest(BaseModel):
@@ -395,9 +404,42 @@ def get_patients() -> List[Dict[str, Any]]:
 @app.post("/api/patients")
 def create_patient(req: CreatePatientRequest) -> Dict[str, Any]:
     try:
-        return repo.create_patient(req.name, req.process_number, req.birth_date, req.comorbidities)
+        return repo.create_patient(
+            req.name,
+            req.process_number,
+            req.birth_date,
+            req.comorbidities,
+            req.ward_bed,
+            req.clinical_notes,
+        )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Erro ao registar utente: {exc}")
+
+
+@app.put("/api/patients/{patient_id}")
+def update_patient(patient_id: str, req: CreatePatientRequest) -> Dict[str, Any]:
+    try:
+        updated = repo.update_patient(
+            patient_id,
+            req.name,
+            req.process_number,
+            req.birth_date,
+            req.comorbidities,
+            req.ward_bed,
+            req.clinical_notes,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Erro ao atualizar utente: {exc}")
+    if not updated:
+        raise HTTPException(status_code=404, detail="Utente não encontrado.")
+    return updated
+
+
+@app.delete("/api/patients/{patient_id}")
+def delete_patient(patient_id: str) -> Dict[str, Any]:
+    if not repo.delete_patient(patient_id):
+        raise HTTPException(status_code=404, detail="Utente não encontrado.")
+    return {"deleted": True, "patient_id": patient_id}
 
 
 @app.post("/api/wounds")
@@ -406,6 +448,21 @@ def create_wound(req: CreateWoundRequest) -> Dict[str, Any]:
         return repo.create_wound(req.patient_id, req.anatomical_location, req.wound_code, req.onset_date, req.status)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Erro ao registar ferida: {exc}")
+
+
+@app.put("/api/wounds/{wound_id}")
+def update_wound(wound_id: str, req: UpdateWoundRequest) -> Dict[str, Any]:
+    updated = repo.update_wound(wound_id, req.anatomical_location, req.wound_code, req.onset_date, req.status)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Ferida não encontrada.")
+    return updated
+
+
+@app.delete("/api/wounds/{wound_id}")
+def delete_wound(wound_id: str) -> Dict[str, Any]:
+    if not repo.delete_wound(wound_id):
+        raise HTTPException(status_code=404, detail="Ferida não encontrada.")
+    return {"deleted": True, "wound_id": wound_id}
 
 
 @app.get("/api/wounds/{wound_id}/assessments")

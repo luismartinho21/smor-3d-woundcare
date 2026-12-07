@@ -8,6 +8,9 @@ import {
   Loader2,
   Sliders,
   CheckCircle2,
+  UserPlus,
+  Edit3,
+  Plus,
 } from 'lucide-react';
 import type { AnalysisResponse, Patient } from '../types';
 import { clinicalApi } from '../services/clinicalApi';
@@ -17,6 +20,9 @@ interface Props {
   selectedWoundId: string;
   onSelectWoundId: (id: string) => void;
   onAnalysisComplete: (result: AnalysisResponse) => void;
+  onOpenNewPatient?: () => void;
+  onOpenEditPatient?: (patient: Patient) => void;
+  onOpenNewWound?: (patient: Patient) => void;
 }
 
 type CaptureTab = 'demo' | 'camera' | 'upload';
@@ -57,6 +63,9 @@ export const ArCameraScanner: React.FC<Props> = ({
   selectedWoundId,
   onSelectWoundId,
   onAnalysisComplete,
+  onOpenNewPatient,
+  onOpenEditPatient,
+  onOpenNewWound,
 }) => {
   const [tab, setTab] = useState<CaptureTab>('demo');
   const [loading, setLoading] = useState<boolean>(false);
@@ -208,14 +217,18 @@ export const ArCameraScanner: React.FC<Props> = ({
   const allWoundOptions = patients.flatMap((p) =>
     p.wounds.map((w) => ({
       woundId: w.id,
+      patientId: p.id,
       label: `${p.name} (${p.process_number}) — ${w.anatomical_location}`,
     }))
   );
 
+  const matchedPatient =
+    patients.find((p) => p.wounds.some((w) => w.id === selectedWoundId)) || patients[0] || null;
+
   return (
     <div className="rounded-2xl border border-slate-800/90 bg-slate-900/75 backdrop-blur-md p-4 sm:p-5 space-y-4 shadow-xl">
-      {/* Associação opcional a Utente / Ferida Ativa */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-slate-800/80">
+      {/* Associação e Gestão Rápida de Utente / Ferida Ativa */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-800/80">
         <div>
           <h2 className="text-base font-semibold text-white flex items-center gap-2">
             <Crosshair className="w-4 h-4 text-cyan-400" />
@@ -226,10 +239,12 @@ export const ArCameraScanner: React.FC<Props> = ({
           </p>
         </div>
 
-        <div className="sm:w-80">
-          <label className="block text-[11px] uppercase tracking-wider text-slate-400 mb-1">
-            Associar a Utente / Ferida (SClínico)
-          </label>
+        <div className="lg:w-[430px] space-y-2">
+          <div className="flex items-center justify-between">
+            <label className="block text-[11px] uppercase tracking-wider text-slate-400">
+              Utente / Ferida Selecionada (SClínico)
+            </label>
+          </div>
           <select
             value={selectedWoundId}
             onChange={(e) => onSelectWoundId(e.target.value)}
@@ -242,6 +257,37 @@ export const ArCameraScanner: React.FC<Props> = ({
               </option>
             ))}
           </select>
+
+          {/* Ações diretas de Adição e Personalização de Utentes no próprio Scanner */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onOpenNewPatient && (
+              <button
+                type="button"
+                onClick={onOpenNewPatient}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 text-[11px] font-semibold transition"
+              >
+                <UserPlus className="w-3.5 h-3.5" /> + Novo Utente
+              </button>
+            )}
+            {matchedPatient && onOpenEditPatient && (
+              <button
+                type="button"
+                onClick={() => onOpenEditPatient(matchedPatient)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-medium transition"
+              >
+                <Edit3 className="w-3.5 h-3.5 text-cyan-400" /> Personalizar Utente
+              </button>
+            )}
+            {matchedPatient && onOpenNewWound && (
+              <button
+                type="button"
+                onClick={() => onOpenNewWound(matchedPatient)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-medium transition"
+              >
+                <Plus className="w-3.5 h-3.5 text-emerald-400" /> + Ferida
+              </button>
+            )}
+          </div>
         </div>
       </div>
 

@@ -10,6 +10,10 @@ import {
   ShieldCheck,
   Calendar,
   ChevronRight,
+  Edit3,
+  UserPlus,
+  Building2,
+  FileWarning,
 } from 'lucide-react';
 import type {
   AnalysisResponse,
@@ -20,6 +24,7 @@ import type {
 } from './types';
 import { ArCameraScanner } from './components/ArCameraScanner';
 import { AssessmentResultPanel } from './components/AssessmentResultPanel';
+import { PatientCustomizeModal, type ModalConfig } from './components/PatientCustomizeModal';
 import { clinicalApi } from './services/clinicalApi';
 
 type NavSection = 'scanner' | 'patients' | 'knowledge';
@@ -88,14 +93,11 @@ export const App: React.FC = () => {
   const [selectedWoundId, setSelectedWoundId] = useState<string>('');
   const [activeResult, setActiveResult] = useState<AnalysisResponse | null>(null);
 
-  // Secção Utentes & Evolução
+  // Secção Utentes & Evolução + Modal de Personalização
   const [activePatientId, setActivePatientId] = useState<string>('');
   const [woundHistory, setWoundHistory] = useState<WoundAssessmentRecord[]>([]);
-  const [showNewPatientForm, setShowNewPatientForm] = useState<boolean>(false);
-  const [newPatientName, setNewPatientName] = useState('');
-  const [newPatientSns, setNewPatientSns] = useState('');
-  const [newPatientComorb, setNewPatientComorb] = useState('Diabetes Tipo 2, Insuficiência Venosa');
-  const [newWoundLocation, setNewWoundLocation] = useState('');
+  const [patientFilter, setPatientFilter] = useState<string>('');
+  const [modalConfig, setModalConfig] = useState<ModalConfig | null>(null);
 
   // Secção Base de Conhecimento RAG
   const [protocols, setProtocols] = useState<KnowledgeProtocol[]>([]);
@@ -155,42 +157,35 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleCreatePatient = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newPatientName.trim() || !newPatientSns.trim()) return;
-    const comorbidities = newPatientComorb
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const created = await clinicalApi.createPatient({
-      name: newPatientName.trim(),
-      process_number: newPatientSns.trim(),
-      comorbidities,
-    });
-    if (newWoundLocation.trim()) {
-      const w = await clinicalApi.createWound({
-        patient_id: created.id,
-        anatomical_location: newWoundLocation.trim(),
-      });
-      setSelectedWoundId(w.id);
-    }
-    setNewPatientName('');
-    setNewPatientSns('');
-    setNewWoundLocation('');
-    setShowNewPatientForm(false);
-    setActivePatientId(created.id);
-    await refreshData();
-  };
+  const handleModalSaved = async (opts?: {
+    selectPatientId?: string;
+    selectWoundId?: string;
+    deletedPatientId?: string;
+  }) => {
+    const [st, pList, kb] = await Promise.all([
+      clinicalApi.getStats(),
+      clinicalApi.getPatients(),
+      clinicalApi.getProtocols(),
+    ]);
+    setStats(st);
+    setPatients(pList);
+    setProtocols(kb);
 
-  const handleAddWoundToActivePatient = async () => {
-    const loc = window.prompt('Localização anatómica da nova ferida (ex: Calcâneo Direito):');
-    if (!loc || !activePatientId) return;
-    const w = await clinicalApi.createWound({
-      patient_id: activePatientId,
-      anatomical_location: loc.trim(),
-    });
-    setSelectedWoundId(w.id);
-    await refreshData();
+    if (opts?.deletedPatientId) {
+      const first = pList[0];
+      setActivePatientId(first?.id || '');
+      setSelectedWoundId(first?.wounds?.[0]?.id || '');
+      return;
+    }
+    if (opts?.selectPatientId) {
+      setActivePatientId(opts.selectPatientId);
+      const pat = pList.find((x) => x.id === opts.selectPatientId);
+      if (opts.selectWoundId !== undefined) {
+        setSelectedWoundId(opts.selectWoundId || pat?.wounds?.[0]?.id || '');
+      } else if (pat?.wounds?.[0] && !pat.wounds.some((w) => w.id === selectedWoundId)) {
+        setSelectedWoundId(pat.wounds[0].id);
+      }
+    }
   };
 
   const handleRagSearch = async (e: React.FormEvent) => {
@@ -219,7 +214,17 @@ export const App: React.FC = () => {
     await refreshData();
   };
 
-  const selectedPatient = patients.find((p) => p.id === activePatientId) || patients[0];
+  const filteredPatients = patients.filter((p) => {
+    const q = patientFilter.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      p.name.toLowerCase().includes(q) ||
+      p.process_number.toLowerCase().includes(q) ||
+      (p.ward_bed || '').toLowerCase().includes(q) ||
+      p.comorbidities.some((c) => c.toLowerCase().includes(q))
+    );
+  });
+  const selectedPatient = patients.find((p) => p.id === activePatientId) || filteredPatients[0] || patients[0];
   const chronologicalHistory = [...woundHistory].reverse();
 
   return (
@@ -316,7 +321,14 @@ export const App: React.FC = () => {
             <ArCameraScanner
               patients={patients}
               selectedWoundId={selectedWoundId}
-              onSelectWoundId={setSelectedWoundId}
+              onSelectWoundId={(wid) => {
+                setSelectedWoundId(wid);
+                const owner = patients.find((p) => p.wounds.some((w) => w.id === wid));
+                if (owner) setActivePatientId(owner.id);
+              }}
+              onOpenNewPatient={() => setModalConfig({ type: 'create-patient' })}
+              onOpenEditPatient={(p) => setModalConfig({ type: 'edit-patient', patient: p })}
+              onOpenNewWound={(p) => setModalConfig({ type: 'create-wound', patient: p })}
               onAnalysisComplete={(res) => {
                 setActiveResult(res);
                 refreshData();
@@ -340,129 +352,198 @@ export const App: React.FC = () => {
         {/* VISTA 2: UTENTES & EVOLUÇÃO LONGITUDINAL 3D */}
         {section === 'patients' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            {/* Lista de Utentes */}
+            {/* Lista e Pesquisa de Utentes */}
             <div className="lg:col-span-4 rounded-2xl border border-slate-800 bg-slate-900/75 p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-white">Utentes do Serviço</h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-white">Utentes ({patients.length})</h2>
                 <button
                   type="button"
-                  onClick={() => setShowNewPatientForm((v) => !v)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500 text-slate-950 font-semibold text-xs"
+                  onClick={() => setModalConfig({ type: 'create-patient' })}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs shadow-md shadow-cyan-500/20 transition"
                 >
-                  <Plus className="w-3.5 h-3.5" /> Novo Utente
+                  <UserPlus className="w-3.5 h-3.5" /> + Adicionar Utente
                 </button>
               </div>
 
-              {showNewPatientForm && (
-                <form
-                  onSubmit={handleCreatePatient}
-                  className="rounded-xl bg-slate-950 border border-slate-800 p-3 space-y-2.5 text-xs"
-                >
-                  <input
-                    required
-                    placeholder="Nome completo do utente *"
-                    value={newPatientName}
-                    onChange={(e) => setNewPatientName(e.target.value)}
-                    className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5"
-                  />
-                  <input
-                    required
-                    placeholder="Nº Processo / SNS (ex: SNS-40291822) *"
-                    value={newPatientSns}
-                    onChange={(e) => setNewPatientSns(e.target.value)}
-                    className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5"
-                  />
-                  <input
-                    placeholder="Comorbilidades (separadas por vírgula)"
-                    value={newPatientComorb}
-                    onChange={(e) => setNewPatientComorb(e.target.value)}
-                    className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5"
-                  />
-                  <input
-                    placeholder="Localização da 1.ª ferida (ex: Região Sagrada)"
-                    value={newWoundLocation}
-                    onChange={(e) => setNewWoundLocation(e.target.value)}
-                    className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5"
-                  />
-                  <button
-                    type="submit"
-                    className="w-full py-2 rounded-lg bg-emerald-500 text-slate-950 font-semibold"
-                  >
-                    Guardar Utente
-                  </button>
-                </form>
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={patientFilter}
+                  onChange={(e) => setPatientFilter(e.target.value)}
+                  placeholder="Procurar por nome, SNS, cama ou patologia..."
+                  className="w-full rounded-xl bg-slate-950 border border-slate-800 pl-8 pr-3 py-2 text-xs text-slate-100 focus:border-cyan-400 focus:outline-none"
+                />
+              </div>
+
+              {filteredPatients.length === 0 && (
+                <div className="rounded-xl bg-slate-950/60 border border-slate-800 p-4 text-center text-xs text-slate-400">
+                  Nenhum utente encontrado. Toque em <span className="text-cyan-300">+ Adicionar Utente</span> para criar.
+                </div>
               )}
 
               <div className="space-y-2">
-                {patients.map((p) => (
-                  <button
+                {filteredPatients.map((p) => (
+                  <div
                     key={p.id}
-                    type="button"
                     onClick={() => {
                       setActivePatientId(p.id);
                       if (p.wounds[0]) setSelectedWoundId(p.wounds[0].id);
+                      else setSelectedWoundId('');
                     }}
-                    className={`w-full text-left rounded-xl p-3 border transition ${
+                    className={`cursor-pointer rounded-xl p-3 border transition ${
                       selectedPatient?.id === p.id
                         ? 'bg-cyan-500/10 border-cyan-500/40'
                         : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
                     }`}
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-sm text-white">{p.name}</span>
-                      <span className="text-[11px] font-mono text-cyan-300">{p.process_number}</span>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-semibold text-sm text-white">{p.name}</div>
+                        <div className="text-[11px] font-mono text-cyan-300">{p.process_number}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setModalConfig({ type: 'edit-patient', patient: p });
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] shrink-0"
+                        title="Personalizar ficha do utente"
+                      >
+                        <Edit3 className="w-3 h-3 text-cyan-400" /> Editar
+                      </button>
                     </div>
-                    <div className="flex flex-wrap gap-1 mt-1.5">
-                      {p.comorbidities.map((c) => (
-                        <span
-                          key={c}
-                          className="text-[10px] px-2 py-0.5 rounded-full bg-slate-900 border border-slate-800 text-slate-300"
-                        >
-                          {c}
-                        </span>
-                      ))}
-                    </div>
-                  </button>
+
+                    {p.ward_bed && (
+                      <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-1">
+                        <Building2 className="w-3 h-3 text-slate-500" /> {p.ward_bed}
+                      </div>
+                    )}
+
+                    {p.comorbidities.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-2">
+                        {p.comorbidities.map((c) => (
+                          <span
+                            key={c}
+                            className="text-[10px] px-2 py-0.5 rounded-full bg-slate-900 border border-slate-800 text-slate-300"
+                          >
+                            {c}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 ))}
               </div>
             </div>
 
-            {/* Detalhe de Feridas e Evolução Longitudinal */}
+            {/* Detalhe Personalizado do Utente, Feridas e Evolução Longitudinal */}
             <div className="lg:col-span-8 space-y-4">
-              {selectedPatient && (
+              {selectedPatient ? (
                 <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h3 className="text-base font-bold text-white">{selectedPatient.name}</h3>
-                      <p className="text-xs text-slate-400">
-                        Processo: {selectedPatient.process_number} • Selecione a ferida para ver curva de cicatrização 3D
-                      </p>
+                  <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-800/80">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-base font-bold text-white">{selectedPatient.name}</h3>
+                        <span className="text-xs font-mono px-2 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/30 text-cyan-300">
+                          {selectedPatient.process_number}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
+                        {selectedPatient.birth_date && <span>Nasc.: {selectedPatient.birth_date}</span>}
+                        {selectedPatient.ward_bed && <span>• {selectedPatient.ward_bed}</span>}
+                      </div>
+                      {selectedPatient.clinical_notes && (
+                        <div className="inline-flex items-center gap-1.5 text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-lg px-2.5 py-1 mt-1">
+                          <FileWarning className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                          <span>{selectedPatient.clinical_notes}</span>
+                        </div>
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleAddWoundToActivePatient}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/15 text-cyan-300 text-xs font-semibold"
-                    >
-                      <Plus className="w-3.5 h-3.5" /> Registar Nova Ferida
-                    </button>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setModalConfig({ type: 'edit-patient', patient: selectedPatient })}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs font-semibold transition"
+                      >
+                        <Edit3 className="w-3.5 h-3.5 text-cyan-400" /> Personalizar Utente
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setModalConfig({ type: 'create-wound', patient: selectedPatient })}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 text-xs font-semibold transition"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> + Nova Ferida
+                      </button>
+                    </div>
                   </div>
 
-                  {/* Feridas do Utente */}
-                  <div className="flex flex-wrap gap-2">
-                    {selectedPatient.wounds.map((w) => (
-                      <button
-                        key={w.id}
-                        type="button"
-                        onClick={() => setSelectedWoundId(w.id)}
-                        className={`px-3 py-2 rounded-xl border text-xs transition ${
-                          selectedWoundId === w.id
-                            ? 'bg-cyan-500 text-slate-950 font-semibold border-cyan-400'
-                            : 'bg-slate-950 border-slate-800 text-slate-300'
-                        }`}
-                      >
-                        {w.anatomical_location} ({w.assessment_count ?? 0} aval.)
-                      </button>
-                    ))}
+                  {/* Feridas do Utente (com botão de personalização individual) */}
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold text-slate-300">
+                      Feridas Registadas ({selectedPatient.wounds.length})
+                    </div>
+                    {selectedPatient.wounds.length === 0 ? (
+                      <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-4 text-xs text-slate-400">
+                        Este utente ainda não tem feridas associadas. Toque em{' '}
+                        <span className="text-cyan-300">+ Nova Ferida</span> para registar.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {selectedPatient.wounds.map((w) => {
+                          const isSelected = selectedWoundId === w.id;
+                          return (
+                            <div
+                              key={w.id}
+                              onClick={() => setSelectedWoundId(w.id)}
+                              className={`cursor-pointer rounded-xl p-3 border transition flex items-start justify-between gap-2 ${
+                                isSelected
+                                  ? 'bg-cyan-500/15 border-cyan-400'
+                                  : 'bg-slate-950 border-slate-800 hover:border-slate-700'
+                              }`}
+                            >
+                              <div className="space-y-1">
+                                <div className="text-xs font-semibold text-white">{w.anatomical_location}</div>
+                                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                  <span className="px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-cyan-300">
+                                    {w.status || 'Ativa'}
+                                  </span>
+                                  <span className="text-slate-400">{w.assessment_count ?? 0} aval. 3D</span>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setModalConfig({ type: 'edit-wound', patient: selectedPatient, wound: w });
+                                  }}
+                                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200"
+                                  title="Personalizar ferida"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5 text-cyan-400" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setSelectedWoundId(w.id);
+                                    setSection('scanner');
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-cyan-500 text-slate-950 font-semibold text-[11px]"
+                                  title="Medir esta ferida no Scanner AR"
+                                >
+                                  Medir 3D
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
 
                   {/* Gráfico Longitudinal de Evolução (Área 3D cm² e % Lixo) */}
@@ -546,6 +627,17 @@ export const App: React.FC = () => {
                       </div>
                     ))}
                   </div>
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-8 text-center space-y-3">
+                  <p className="text-sm text-slate-300">Nenhum utente selecionado ou registado.</p>
+                  <button
+                    type="button"
+                    onClick={() => setModalConfig({ type: 'create-patient' })}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 font-bold text-xs"
+                  >
+                    <UserPlus className="w-4 h-4" /> + Criar Primeiro Utente
+                  </button>
                 </div>
               )}
             </div>
@@ -725,6 +817,14 @@ export const App: React.FC = () => {
           RAG DGS
         </button>
       </nav>
+
+      {/* Modal Mobile-First para Adicionar e Personalizar Utentes e Feridas */}
+      <PatientCustomizeModal
+        config={modalConfig}
+        protocols={protocols}
+        onClose={() => setModalConfig(null)}
+        onSaved={handleModalSaved}
+      />
     </div>
   );
 };

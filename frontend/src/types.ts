@@ -94,9 +94,28 @@ export interface Patient {
   name: string;
   process_number: string;
   birth_date?: string | null;
+  ward_bed?: string;
+  clinical_notes?: string;
   comorbidities: string[];
   wounds: PatientWound[];
   created_at?: string;
+}
+
+export interface PatientUpsertInput {
+  name: string;
+  process_number: string;
+  birth_date?: string | null;
+  ward_bed?: string;
+  clinical_notes?: string;
+  comorbidities: string[];
+}
+
+export interface WoundUpsertInput {
+  patient_id?: string;
+  anatomical_location: string;
+  wound_code?: string | null;
+  onset_date?: string | null;
+  status?: string;
 }
 
 export interface WoundAssessmentRecord {

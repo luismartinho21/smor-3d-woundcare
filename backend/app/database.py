@@ -186,6 +186,8 @@ class WoundRepository:
                     name TEXT NOT NULL,
                     process_number TEXT UNIQUE NOT NULL,
                     birth_date TEXT,
+                    ward_bed TEXT DEFAULT '',
+                    clinical_notes TEXT DEFAULT '',
                     comorbidities TEXT DEFAULT '[]',
                     created_at TEXT DEFAULT CURRENT_TIMESTAMP
                 );
@@ -234,6 +236,13 @@ class WoundRepository:
                 """
             )
 
+            # Garantir colunas novas em bases SQLite já existentes
+            existing_cols = {r["name"] for r in conn.execute("PRAGMA table_info(patients)").fetchall()}
+            if "ward_bed" not in existing_cols:
+                conn.execute("ALTER TABLE patients ADD COLUMN ward_bed TEXT DEFAULT '';")
+            if "clinical_notes" not in existing_cols:
+                conn.execute("ALTER TABLE patients ADD COLUMN clinical_notes TEXT DEFAULT '';")
+
             # Seed protocolos clínicos com embeddings 1536D
             existing = conn.execute("SELECT COUNT(*) AS cnt FROM wound_knowledge_base").fetchone()["cnt"]
             if existing == 0:
@@ -266,6 +275,8 @@ class WoundRepository:
                 with conn.cursor() as cur:
                     cur.execute(sql_text)
                     cur.execute("ALTER TABLE wound_assessments ADD COLUMN IF NOT EXISTS depth_heatmap_url TEXT;")
+                    cur.execute("ALTER TABLE patients ADD COLUMN IF NOT EXISTS ward_bed VARCHAR(120) DEFAULT '';")
+                    cur.execute("ALTER TABLE patients ADD COLUMN IF NOT EXISTS clinical_notes TEXT DEFAULT '';")
                     # Atualizar embeddings vetoriais se nulos
                     cur.execute("SELECT id, code, name, category, clinical_criteria, recommended_protocol FROM wound_knowledge_base WHERE embedding IS NULL")
                     rows = cur.fetchall()
@@ -413,7 +424,7 @@ class WoundRepository:
             import psycopg
             with psycopg.connect(self.database_url) as conn:
                 with conn.cursor() as cur:
-                    cur.execute("SELECT id::text, name, process_number, birth_date::text, comorbidities, created_at::text FROM patients ORDER BY created_at DESC")
+                    cur.execute("SELECT id::text, name, process_number, birth_date::text, COALESCE(ward_bed, '') AS ward_bed, COALESCE(clinical_notes, '') AS clinical_notes, comorbidities, created_at::text FROM patients ORDER BY created_at DESC")
                     p_cols = [d[0] for d in cur.description]
                     patients = [dict(zip(p_cols, r)) for r in cur.fetchall()]
                     for p in patients:
@@ -455,7 +466,15 @@ class WoundRepository:
                 patients.append(p)
             return patients
 
-    def create_patient(self, name: str, process_number: str, birth_date: Optional[str], comorbidities: List[str]) -> Dict[str, Any]:
+    def create_patient(
+        self,
+        name: str,
+        process_number: str,
+        birth_date: Optional[str],
+        comorbidities: List[str],
+        ward_bed: str = "",
+        clinical_notes: str = "",
+    ) -> Dict[str, Any]:
         pid = str(uuid.uuid4())
         if self.backend_type == "postgresql_pgvector":
             import psycopg
@@ -463,11 +482,11 @@ class WoundRepository:
                 with conn.cursor() as cur:
                     cur.execute(
                         """
-                        INSERT INTO patients (id, name, process_number, birth_date, comorbidities)
-                        VALUES (%s::uuid, %s, %s, %s, %s::jsonb)
-                        RETURNING id::text, name, process_number, birth_date::text, comorbidities, created_at::text
+                        INSERT INTO patients (id, name, process_number, birth_date, ward_bed, clinical_notes, comorbidities)
+                        VALUES (%s::uuid, %s, %s, %s, %s, %s, %s::jsonb)
+                        RETURNING id::text, name, process_number, birth_date::text, COALESCE(ward_bed, '') AS ward_bed, COALESCE(clinical_notes, '') AS clinical_notes, comorbidities, created_at::text
                         """,
-                        (pid, name, process_number, birth_date or None, json.dumps(comorbidities)),
+                        (pid, name, process_number, birth_date or None, ward_bed, clinical_notes, json.dumps(comorbidities)),
                     )
                     cols = [d[0] for d in cur.description]
                     out = dict(zip(cols, cur.fetchone()))
@@ -477,14 +496,142 @@ class WoundRepository:
 
         with self._sqlite_conn() as conn:
             conn.execute(
-                "INSERT INTO patients (id, name, process_number, birth_date, comorbidities) VALUES (?, ?, ?, ?, ?)",
-                (pid, name, process_number, birth_date, json.dumps(comorbidities)),
+                "INSERT INTO patients (id, name, process_number, birth_date, ward_bed, clinical_notes, comorbidities) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (pid, name, process_number, birth_date, ward_bed, clinical_notes, json.dumps(comorbidities)),
             )
             conn.commit()
             row = dict(conn.execute("SELECT * FROM patients WHERE id = ?", (pid,)).fetchone())
             row["comorbidities"] = json.loads(row["comorbidities"] or "[]")
             row["wounds"] = []
             return row
+
+    def update_patient(
+        self,
+        patient_id: str,
+        name: str,
+        process_number: str,
+        birth_date: Optional[str],
+        comorbidities: List[str],
+        ward_bed: str = "",
+        clinical_notes: str = "",
+    ) -> Optional[Dict[str, Any]]:
+        if self.backend_type == "postgresql_pgvector":
+            import psycopg
+            with psycopg.connect(self.database_url) as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        UPDATE patients
+                        SET name = %s, process_number = %s, birth_date = %s,
+                            ward_bed = %s, clinical_notes = %s, comorbidities = %s::jsonb
+                        WHERE id = %s::uuid
+                        RETURNING id::text
+                        """,
+                        (name, process_number, birth_date or None, ward_bed, clinical_notes, json.dumps(comorbidities), patient_id),
+                    )
+                    if not cur.fetchone():
+                        return None
+                conn.commit()
+            return next((p for p in self.list_patients_with_wounds() if p["id"] == patient_id), None)
+
+        with self._sqlite_conn() as conn:
+            cur = conn.execute(
+                """
+                UPDATE patients
+                SET name = ?, process_number = ?, birth_date = ?,
+                    ward_bed = ?, clinical_notes = ?, comorbidities = ?
+                WHERE id = ?
+                """,
+                (name, process_number, birth_date, ward_bed, clinical_notes, json.dumps(comorbidities), patient_id),
+            )
+            conn.commit()
+            if cur.rowcount == 0:
+                return None
+        return next((p for p in self.list_patients_with_wounds() if p["id"] == patient_id), None)
+
+    def delete_patient(self, patient_id: str) -> bool:
+        if self.backend_type == "postgresql_pgvector":
+            import psycopg
+            with psycopg.connect(self.database_url) as conn:
+                with conn.cursor() as cur:
+                    cur.execute("DELETE FROM patients WHERE id = %s::uuid", (patient_id,))
+                    deleted = cur.rowcount > 0
+                conn.commit()
+                return deleted
+
+        with self._sqlite_conn() as conn:
+            cur = conn.execute("DELETE FROM patients WHERE id = ?", (patient_id,))
+            conn.commit()
+            return cur.rowcount > 0
+
+    def update_wound(
+        self,
+        wound_id: str,
+        anatomical_location: str,
+        wound_code: Optional[str] = None,
+        onset_date: Optional[str] = None,
+        status: str = "Ativa",
+    ) -> Optional[Dict[str, Any]]:
+        if self.backend_type == "postgresql_pgvector":
+            import psycopg
+            with psycopg.connect(self.database_url) as conn:
+                with conn.cursor() as cur:
+                    wt_id = None
+                    if wound_code:
+                        cur.execute("SELECT id FROM wound_knowledge_base WHERE code = %s", (wound_code,))
+                        r = cur.fetchone()
+                        wt_id = r[0] if r else None
+                    cur.execute(
+                        """
+                        UPDATE patient_wounds
+                        SET anatomical_location = %s, wound_type_id = COALESCE(%s, wound_type_id),
+                            onset_date = %s, status = %s
+                        WHERE id = %s::uuid
+                        RETURNING id::text, patient_id::text, anatomical_location, wound_type_id, onset_date::text, status, created_at::text
+                        """,
+                        (anatomical_location, wt_id, onset_date or None, status, wound_id),
+                    )
+                    r = cur.fetchone()
+                    if not r:
+                        return None
+                    cols = [d[0] for d in cur.description]
+                    out = dict(zip(cols, r))
+                conn.commit()
+                return out
+
+        with self._sqlite_conn() as conn:
+            wt_id = None
+            if wound_code:
+                r = conn.execute("SELECT id FROM wound_knowledge_base WHERE code = ?", (wound_code,)).fetchone()
+                wt_id = r["id"] if r else None
+            cur = conn.execute(
+                """
+                UPDATE patient_wounds
+                SET anatomical_location = ?, wound_type_id = COALESCE(?, wound_type_id),
+                    onset_date = ?, status = ?
+                WHERE id = ?
+                """,
+                (anatomical_location, wt_id, onset_date, status, wound_id),
+            )
+            conn.commit()
+            if cur.rowcount == 0:
+                return None
+            return dict(conn.execute("SELECT * FROM patient_wounds WHERE id = ?", (wound_id,)).fetchone())
+
+    def delete_wound(self, wound_id: str) -> bool:
+        if self.backend_type == "postgresql_pgvector":
+            import psycopg
+            with psycopg.connect(self.database_url) as conn:
+                with conn.cursor() as cur:
+                    cur.execute("DELETE FROM patient_wounds WHERE id = %s::uuid", (wound_id,))
+                    deleted = cur.rowcount > 0
+                conn.commit()
+                return deleted
+
+        with self._sqlite_conn() as conn:
+            cur = conn.execute("DELETE FROM patient_wounds WHERE id = ?", (wound_id,))
+            conn.commit()
+            return cur.rowcount > 0
 
     def create_wound(
         self,

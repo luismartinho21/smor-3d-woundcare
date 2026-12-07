@@ -3,8 +3,10 @@ import type {
   DashboardStats,
   KnowledgeProtocol,
   Patient,
+  PatientUpsertInput,
   PatientWound,
   WoundAssessmentRecord,
+  WoundUpsertInput,
 } from '../types';
 import {
   INITIAL_PROTOCOLS_CLIENT,
@@ -77,6 +79,8 @@ async function ensureLocalSeedInitialized(): Promise<void> {
       name: 'Maria Adelaide Ferreira',
       process_number: 'SNS-294810394',
       birth_date: '1948-04-12',
+      ward_bed: 'UCC Domicílio',
+      clinical_notes: 'Boa adesão terapêutica; pele perilesional sensível.',
       comorbidities: ['Insuficiência Venosa Crónica', 'Hipertensão Arterial'],
       wounds: [
         {
@@ -94,6 +98,8 @@ async function ensureLocalSeedInitialized(): Promise<void> {
       name: 'António Joaquim Silva',
       process_number: 'SNS-183920411',
       birth_date: '1941-11-03',
+      ward_bed: 'Medicina Interna — Cama 14',
+      clinical_notes: 'Colchão de pressão alternada ativo; reposicionamento 2/2h.',
       comorbidities: ['Imobilidade Pós-AVC', 'Diabetes Tipo 2'],
       wounds: [
         {
@@ -111,6 +117,8 @@ async function ensureLocalSeedInitialized(): Promise<void> {
       name: 'Manuel Augusto Costa',
       process_number: 'SNS-309182745',
       birth_date: '1956-07-24',
+      ward_bed: 'Consulta Pé Diabético',
+      clinical_notes: 'Usa bota de descarga walker.',
       comorbidities: ['Diabetes Tipo 2', 'Neuropatia Periférica'],
       wounds: [
         {
@@ -260,13 +268,17 @@ export const clinicalApi = {
     }));
   },
 
-  async createPatient(payload: { name: string; process_number: string; comorbidities: string[] }): Promise<Patient> {
+  async createPatient(payload: PatientUpsertInput): Promise<Patient> {
     if (await isBackendOnline()) {
       const r = await fetch('/api/patients', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
+      if (!r.ok) {
+        const err = await r.json().catch(() => ({}));
+        throw new Error(err.detail || 'Erro ao criar utente.');
+      }
       return r.json();
     }
     await ensureLocalSeedInitialized();
@@ -275,6 +287,9 @@ export const clinicalApi = {
       id: crypto.randomUUID(),
       name: payload.name,
       process_number: payload.process_number,
+      birth_date: payload.birth_date || null,
+      ward_bed: payload.ward_bed || '',
+      clinical_notes: payload.clinical_notes || '',
       comorbidities: payload.comorbidities,
       wounds: [],
     };
@@ -283,13 +298,68 @@ export const clinicalApi = {
     return created;
   },
 
-  async createWound(payload: { patient_id: string; anatomical_location: string }): Promise<PatientWound> {
+  async updatePatient(patientId: string, payload: PatientUpsertInput): Promise<Patient> {
+    if (await isBackendOnline()) {
+      const r = await fetch(`/api/patients/${patientId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!r.ok) {
+        const err = await r.json().catch(() => ({}));
+        throw new Error(err.detail || 'Erro ao atualizar utente.');
+      }
+      return r.json();
+    }
+    await ensureLocalSeedInitialized();
+    const patients = loadJson<Patient[]>(LS_PATIENTS, []);
+    const idx = patients.findIndex((p) => p.id === patientId);
+    if (idx < 0) throw new Error('Utente não encontrado.');
+    patients[idx] = {
+      ...patients[idx],
+      name: payload.name,
+      process_number: payload.process_number,
+      birth_date: payload.birth_date || null,
+      ward_bed: payload.ward_bed || '',
+      clinical_notes: payload.clinical_notes || '',
+      comorbidities: payload.comorbidities,
+    };
+    saveJson(LS_PATIENTS, patients);
+    return patients[idx];
+  },
+
+  async deletePatient(patientId: string): Promise<void> {
+    if (await isBackendOnline()) {
+      await fetch(`/api/patients/${patientId}`, { method: 'DELETE' });
+      return;
+    }
+    const patients = loadJson<Patient[]>(LS_PATIENTS, []);
+    const target = patients.find((p) => p.id === patientId);
+    const woundIds = new Set((target?.wounds || []).map((w) => w.id));
+    saveJson(
+      LS_PATIENTS,
+      patients.filter((p) => p.id !== patientId)
+    );
+    if (woundIds.size > 0) {
+      const assessments = loadJson<WoundAssessmentRecord[]>(LS_ASSESSMENTS, []);
+      saveJson(
+        LS_ASSESSMENTS,
+        assessments.filter((a) => !woundIds.has(a.wound_id))
+      );
+    }
+  },
+
+  async createWound(payload: WoundUpsertInput & { patient_id: string }): Promise<PatientWound> {
     if (await isBackendOnline()) {
       const r = await fetch('/api/wounds', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
+      if (!r.ok) {
+        const err = await r.json().catch(() => ({}));
+        throw new Error(err.detail || 'Erro ao adicionar ferida.');
+      }
       return r.json();
     }
     await ensureLocalSeedInitialized();
@@ -298,13 +368,66 @@ export const clinicalApi = {
       id: crypto.randomUUID(),
       patient_id: payload.patient_id,
       anatomical_location: payload.anatomical_location,
-      status: 'Ativa',
+      wound_type_code: payload.wound_code || null,
+      onset_date: payload.onset_date || null,
+      status: payload.status || 'Ativa',
       assessment_count: 0,
     };
     const p = patients.find((x) => x.id === payload.patient_id);
     if (p) p.wounds.unshift(w);
     saveJson(LS_PATIENTS, patients);
     return w;
+  },
+
+  async updateWound(woundId: string, payload: WoundUpsertInput): Promise<PatientWound> {
+    if (await isBackendOnline()) {
+      const r = await fetch(`/api/wounds/${woundId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!r.ok) {
+        const err = await r.json().catch(() => ({}));
+        throw new Error(err.detail || 'Erro ao atualizar ferida.');
+      }
+      return r.json();
+    }
+    const patients = loadJson<Patient[]>(LS_PATIENTS, []);
+    let updatedWound: PatientWound | null = null;
+    for (const p of patients) {
+      const idx = p.wounds.findIndex((w) => w.id === woundId);
+      if (idx >= 0) {
+        p.wounds[idx] = {
+          ...p.wounds[idx],
+          anatomical_location: payload.anatomical_location,
+          wound_type_code: payload.wound_code ?? p.wounds[idx].wound_type_code,
+          onset_date: payload.onset_date ?? p.wounds[idx].onset_date,
+          status: payload.status || p.wounds[idx].status,
+        };
+        updatedWound = p.wounds[idx];
+        break;
+      }
+    }
+    if (!updatedWound) throw new Error('Ferida não encontrada.');
+    saveJson(LS_PATIENTS, patients);
+    return updatedWound;
+  },
+
+  async deleteWound(woundId: string): Promise<void> {
+    if (await isBackendOnline()) {
+      await fetch(`/api/wounds/${woundId}`, { method: 'DELETE' });
+      return;
+    }
+    const patients = loadJson<Patient[]>(LS_PATIENTS, []);
+    for (const p of patients) {
+      p.wounds = p.wounds.filter((w) => w.id !== woundId);
+    }
+    saveJson(LS_PATIENTS, patients);
+    const assessments = loadJson<WoundAssessmentRecord[]>(LS_ASSESSMENTS, []);
+    saveJson(
+      LS_ASSESSMENTS,
+      assessments.filter((a) => a.wound_id !== woundId)
+    );
   },
 
   async getRecentAssessments(limit = 10): Promise<WoundAssessmentRecord[]> {
